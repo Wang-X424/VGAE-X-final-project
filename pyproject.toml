@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linkpred"
+version = "0.2.0"
+description = "Cold-start link prediction with a reproducible, rerunnable hyperparameter-selection pipeline"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "torch>=2.0",
+    "numpy>=1.21",
+]
+
+[project.optional-dependencies]
+# extra packages needed only by some baselines
+deal = ["scipy>=1.7"]
+nrcl = ["scipy>=1.7", "scikit-learn>=1.0"]
+llp = ["torch_geometric>=2.3", "torch_cluster"]
+dev = ["pytest>=7"]
+all = ["scipy>=1.7", "scikit-learn>=1.0", "torch_geometric>=2.3", "torch_cluster", "pytest>=7"]
+
+[project.scripts]
+linkpred = "linkpred.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["linkpred*"]

@@ -1,0 +1,9 @@
+# Versions with which the full test suite passed (CPU, Python 3.13.18, Linux).
+# pip install -r requirements-tested.txt  pins this environment.
+# torch_cluster (needed only by the LLP student) was not available and its test was skipped.
+torch==2.15.0
+numpy==2.5.3
+scipy==1.18.1
+scikit-learn==1.9.1
+torch_geometric==2.8.1
+pytest==9.1.1
