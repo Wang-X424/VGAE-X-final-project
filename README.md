@@ -147,6 +147,11 @@ results/studies/{dataset}_{prop}_{model}_{fingerprint}/
 ## Repository structure
 
 ```
+data/raw/           input CSVs (not in git; empty folder kept)
+processed/          permutation and split files (not in git; empty folder kept)
+results/            studies, hparams, tables (not in git; empty folder kept)
+log/                job logs (not in git; empty folder kept)
+remote/             cluster files (not in git; empty folder kept)
 linkpred/
 ├── base.py         contract: Setup + model base classes
 ├── models/         one file per model; registry in __init__.py
@@ -164,6 +169,10 @@ tests/              pytest suite
 scripts/make_cvsplits.py   wrapper with the original call signature
 Makefile, run.sh, pyproject.toml, requirements-tested.txt
 ```
+
+`data/`, `processed/`, `results/`, `log/` and `remote/` are kept in the
+repository as empty folders (each holds a `.gitkeep`), so a fresh clone has the
+working layout; anything put inside them is ignored by git.
 
 ## Add a baseline
 

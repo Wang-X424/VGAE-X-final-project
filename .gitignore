@@ -1,7 +1,21 @@
-# data and outputs stay out of git
-data/
-processed/
-results/
+# Data, processed inputs, outputs, logs and cluster files stay out of git.
+# The folders themselves are kept (each holds an empty .gitkeep) so a fresh
+# clone has the same layout as the working project.
+data/**
+!data/**/
+!data/**/.gitkeep
+processed/**
+!processed/**/
+!processed/**/.gitkeep
+results/**
+!results/**/
+!results/**/.gitkeep
+log/**
+!log/**/
+!log/**/.gitkeep
+remote/**
+!remote/**/
+!remote/**/.gitkeep
 demo/
 # Python
 __pycache__/
