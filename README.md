@@ -64,6 +64,12 @@ linkpred select --model ours1 --dataset cora --prop 30-40-30-0    # choose hyper
 linkpred run    --model ours1 --dataset cora --prop 30-40-30-0    # final onlyX -> A results
 ```
 
+`linkpred splits` sets onlyA and onlyX to round(N x percentage) and gives
+`both` the rest, as the original `scripts/make_cvsplits.py` did; this
+reproduces the 5-fold files and the 10-fold 60-10-30 files. The 10-fold
+30-40-30 files were made with hand-set sizes; reproduce them with
+`--n-onlya` and `--n-onlyx` (for Cora: `--n-onlya 813 --n-onlyx 812`).
+
 Or `make all MODELS="ours1 vgnae" DATASET=cora`, or `./run.sh`.
 `linkpred list` prints every registered model with its grid size.
 For LLP, run all three steps for `llp_teacher` before `llp`.
