@@ -1,7 +1,8 @@
 """
-linkpred/run_main.py  —  reusable main experiment.
+linkpred/run.py  —  reusable main experiment (`linkpred run`).
 
-Reads the hyperparameters + per-metric early-stop iters from select_hparams,
+Reads the hyperparameters + per-metric early-stop iters from `linkpred select`
+(or any existing results/hparams/*.json: the format is unchanged),
 trains on the FULL both set (same footing for every model), and reports
 onlyX -> A for each metric at its own CV-selected iteration. n_iter / ks /
 filtered come from the MODEL CLASS (same source as selection) so they match.
@@ -12,17 +13,20 @@ GRADIENT_BASED flag. For a classical baseline (N_ITER == 1) every best_iter is
 
 LLP two-stage pipeline
 ──────────────────────
-Step 1 — train the teacher and save artifacts to results/llp/:
-  python -m linkpred.run_main --model llp_teacher --dataset citeseer --prop 30-40-30-0 --n-folds 5
+Step 1 — run cv, select and run for llp_teacher (saves artifacts to results/llp/):
+  linkpred run --model llp_teacher --dataset citeseer --prop 30-40-30-0
 
-Step 2 — train the student (paths resolved automatically from --llp-dir):
-  python -m linkpred.run_main --model llp --dataset citeseer --prop 30-40-30-0 --n-folds 5
+Step 2 — then cv, select and run for the student (paths from --llp-dir):
+  linkpred run --model llp --dataset citeseer --prop 30-40-30-0
 
 Output: results/tables/{dataset}_prop{prop}_{model}_{k}fold.json
 
+Each split's training is seeded with
+derive_seed(master_seed, dataset, prop, split, 'report'), so reruns give the
+same numbers (exactly on CPU).
+
 Run:
-  python -m linkpred.run_main --model ours1 --dataset citeseer --prop 30-40-30-0 --n-folds 5
-  python -m linkpred.run_main --model vgnae --dataset citeseer --prop 30-40-30-0 --n-folds 5
+  linkpred run --model ours1 --dataset citeseer --prop 30-40-30-0
 """
 
 from __future__ import annotations
@@ -37,7 +41,8 @@ import torch
 from .models import MODELS
 from .preprocess import load_dataset, load_cvsplits, permute, build_report_run
 from .train import train_and_eval, make_niter
-from .select_hparams import hparams_path
+from .selection import hparams_path
+from .provenance import DEFAULT_MASTER_SEED, derive_seed, seed_everything
 
 
 def report_spec(ks):
@@ -76,7 +81,7 @@ def run(model, dataset, prop, n_folds, n_perms=20,
         n_iter=None, step=50, ks=None, filtered=None,
         raw_dir='./data/raw', processed_dir='./processed',
         hparams_dir='./results/hparams', tables_dir='./results/tables',
-        llp_dir='./results/llp', device=None):
+        llp_dir='./results/llp', master_seed=DEFAULT_MASTER_SEED, device=None):
 
     device = device or torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     Cls = MODELS[model]  # class object
@@ -120,6 +125,7 @@ def run(model, dataset, prop, n_folds, n_perms=20,
             Cls.TEACHER_FEAT_PATH = os.path.join(
                 llp_dir, f'{dataset}_prop{prop}_perm{nperm}_feat.pt')
 
+        seed_everything(derive_seed(master_seed, dataset, prop, nperm, 'report'))
         curves, iters = train_and_eval(Cls, hp, setup, n_iter, niter, ks, filtered,
                                        post_train_fn=post_train_fn, save_iter=save_iter) #
         row = {name: float(at_iter(curves, iters, ck, int(hp['best_iter'][tag])))
@@ -154,26 +160,3 @@ def run(model, dataset, prop, n_folds, n_perms=20,
     return out
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument('--model', required=True, choices=list(MODELS))
-    p.add_argument('--dataset', required=True)
-    p.add_argument('--prop', required=True, help='e.g. 30-40-30-0')
-    p.add_argument('--n-folds', type=int, default=5)
-    p.add_argument('--n-perms', type=int, default=20)
-    p.add_argument('--n-iter', type=int, default=None)
-    p.add_argument('--step', type=int, default=50)
-    p.add_argument('--raw-dir', default='./data/raw')
-    p.add_argument('--processed-dir', default='./processed')
-    p.add_argument('--hparams-dir', default='./results/hparams')
-    p.add_argument('--tables-dir', default='./results/tables')
-    p.add_argument('--llp-dir', default='./results/llp',
-                   help='directory for LLP teacher artifacts (checkpoints + embeddings)')
-    a = p.parse_args()
-    run(a.model, a.dataset, a.prop, a.n_folds, a.n_perms, n_iter=a.n_iter, step=a.step,
-        raw_dir=a.raw_dir, processed_dir=a.processed_dir,
-        hparams_dir=a.hparams_dir, tables_dir=a.tables_dir, llp_dir=a.llp_dir)
-
-
-if __name__ == '__main__':
-    main()
