@@ -1,144 +1,168 @@
-# Cold-Start Link Prediction
+# Cold-Start Link Prediction: a reproducible, rerunnable selection pipeline
 
-Predict the links of feature-only nodes, with **one reusable
-hyperparameter-selection pipeline** shared across our model and every baseline.
+Predict the links of **feature-only nodes**, with one hyperparameter-selection
+pipeline shared by our model, its ablation variants and 7 baselines (VGAE,
+VGNAE, GraphMLP, DEAL, LLP, NRCL, JLSM).
 
-Each node is observed in one of three ways:
+| node type | links (A) | features (X) | role |
+|-----------|:---:|:---:|------|
+| **onlyA** | ✓ | ✗ (filled in from neighbours) | in the observed network |
+| **both**  | ✓ | ✓ | in the observed network |
+| **onlyX** | ✗ | ✓ | target: predict its links |
 
-| type | links (A) | features (X) |
-|------|:---:|:---:|
-| **onlyA** | ✓ | ✗ (imputed) |
-| **both**  | ✓ | ✓ |
-| **onlyX** | ✗ | ✓ |
+Adding a model means writing one class; the pipeline never changes.
 
-Target: predict **`onlyX → A`** links. An onlyX node's links never enter
-training, so this is genuinely held out.
+---
 
-The point of the repo: adding a model = writing one class; the
-selection/main pipeline never changes, and each model trains for its own number
-of iterations (`Ours.N_ITER = 1500`, `VGNAE.N_ITER = 300`, …).
+## Quick check (no data, CPU, about a minute)
 
-## Structure
-
-```
-VGAE-X/
-│
-├── linkpred/                      # ── library code (tracked) ──
-│   ├── __init__.py
-│   ├── base.py                    # contract: Setup + LinkPredModel
-│   ├── models/                    # one file per model
-│   │   ├── __init__.py            # aggregates MODELS
-│   │   ├── _common.py             # shared helpers 
-│   │   ├── ours.py                # OurVGAE-X  
-│   │   └── vgnae.py               # VGNAE  
-│   ├── preprocess.py              # data loading + build_setup -> Setup
-│   ├── metrics.py                 # AUC / AP / per-edge Hits@K
-│   ├── train.py                   # model-agnostic train + checkpoint
-│   ├── select_hparams.py          # 5-fold CV
-│   └── run_main.py                # main experiment
-│
-├── scripts/
-│   └── make_cvsplits.py           # build the CV split file
-│
-├── run.sh                         # 
-├── requirements.txt               # torch, numpy
-├── README.md
-├── LICENSE                        # MIT (edit <YOUR NAME>)
-├── .gitignore                     # keeps data/ and processed/ out of git
-│
-├── data/                          # ── your data (gitignored) ──
-│   └── raw/
-│       ├── covariates_<ds>.csv    #   <- put here
-│       └── network_<ds>.csv       #   <- put here
-│
-├── processed/                     # ── (gitignored) ──
-│   ├── permutations_30_<ds>.csv   #   <- put your permutation matrix here
-│   └── cvsplits_<ds>_5folds_….txt #   produced by make_cvsplits.py
-│
-└── results/                       # ── outputs (small; tracked) ──
-    ├── hparams/                   #   chosen hparams
-    └── tables/                    #   final result tables
+```bash
+git clone <this repository> && cd VGAE-X
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+make test     # all tests, about 20 seconds
+make demo     # cv -> select -> run for vgnae and ours1 on a synthetic network
 ```
 
-Dependency direction — `base.py` is the foundation everything builds on:
-
-```
-            base.py   (defines Setup + LinkPredModel; depends on nothing)
-            ▲     ▲
-   inherits │     │ imports Setup / LinkPredModel
-            │     │
-     models/*.py   preprocess.py · train.py · select_hparams.py · run_main.py
-            │            (work only against the contract — never name a model)
-   aggregated into
-       MODELS  ──────►  looked up by the pipeline via --model
-```
-
-Add a model = add a file under `models/`; the pipeline never changes.
+`make demo` writes a 150-node synthetic network (3 groups, 30 binary
+features) to `demo/`, runs the three steps for two models, prints each model's
+results table, and then changes the selection rule (pick configurations by
+Hits@10 instead of average precision) without any training. Outputs:
+`demo/results/studies/` (saved curves and `metadata.json`), `demo/results/hparams/`,
+`demo/results/tables/`.
 
 ## Install
 
 ```bash
-pip install -r requirements.txt   # torch, numpy
-export PYTHONPATH=.               # so `python -m linkpred.*` finds the package
+pip install -e .              # core: torch, numpy
+pip install -e ".[nrcl,deal]" # baselines that need scipy / scikit-learn
+pip install -e ".[llp]"       # LLP needs torch_geometric and torch_cluster
+pip install -e ".[dev]"       # pytest
 ```
+
+This also installs the `linkpred` command (`python -m linkpred` is the same).
+`requirements-tested.txt` lists the exact versions the tests passed with.
 
 ## Data layout
 
 ```
 data/raw/covariates_{dataset}.csv          # N x p binary features (header row)
 data/raw/network_{dataset}.csv             # N x N adjacency (header row)
-processed/permutations_30_{dataset}.csv    # N x 20 permutation columns
+processed/permutations_30_{dataset}.csv    # N x (at least n_perms) columns, 0-based node orders
+processed/cvsplits_{dataset}_{k}folds_prop{a}-{b}-{x}-{t}.txt   # written by `linkpred splits`
 ```
 
-## Quick start
+## Reproduce the experiments
+
+The same three steps for every model; only `--model` changes.
 
 ```bash
-pip install -r requirements.txt
-# put data in data/raw/ and processed/ (see "Data layout"), then:
-./run.sh                       # citeseer, all models, defaults
-DATASET=cora MODELS="ours" ./run.sh   # override via env vars
+linkpred splits --dataset cora --prop 30-40-30-0 --n-folds 5      # once per dataset and ratio
+
+linkpred cv     --model ours1 --dataset cora --prop 30-40-30-0    # train, save every validation curve
+linkpred select --model ours1 --dataset cora --prop 30-40-30-0    # choose hyperparameters, no training
+linkpred run    --model ours1 --dataset cora --prop 30-40-30-0    # final onlyX -> A results
 ```
 
-`run.sh` runs the three steps below for every model in `$MODELS`. The manual
-calls are spelled out next.
+Or `make all MODELS="ours1 vgnae" DATASET=cora`, or `./run.sh`.
+`linkpred list` prints every registered model with its grid size.
+For LLP, run all three steps for `llp_teacher` before `llp`.
 
-## Reproduce
+**Already have selection files?** `results/hparams/*.json` from the original
+code have the same format; `linkpred run` reads them directly.
+
+### Parallel jobs and resuming
 
 ```bash
-# 1. split (once per dataset x proportion); both is split into 5 folds
-python scripts/make_cvsplits.py data/raw/network_citeseer.csv 30 40 30 0 5
-
-# 2. select hyperparameters + per-metric early-stop iters (5-fold CV)
-python -m linkpred.select_hparams --model ours  --dataset citeseer --prop 30-40-30-0 --n-folds 5
-python -m linkpred.select_hparams --model vgnae --dataset citeseer --prop 30-40-30-0 --n-folds 5
-
-# 3. main experiment (trains on full both; reports onlyX->A at each metric's iter)
-python -m linkpred.run_main --model ours  --dataset citeseer --prop 30-40-30-0 --n-folds 5
-python -m linkpred.run_main --model vgnae --dataset citeseer --prop 30-40-30-0 --n-folds 5
+# job i of N on a cluster, e.g. a SLURM array: i = $SLURM_ARRAY_TASK_ID
+linkpred cv --model ours1 --dataset cora --prop 30-40-30-0 --shard $i --n-shards 40
 ```
 
-Steps 2–3 are identical for every model — only `--model` changes. `n_iter`,
-`primary`, `patience`, `ks`, `filtered` are read from the model class, so the
-two steps always agree (override with `--n-iter` / `--patience` if needed).
+Each job takes one contiguous slice of all trainings. Every training is saved
+the moment it finishes, so a job that crashes or hits a time limit can be
+resubmitted with the same command: it skips what is already saved and loses at
+most the training that was running. Because each seed depends only on the
+training's identity, the number of jobs never changes the results.
 
-Outputs: `results/hparams/*.json` (chosen hparams + early-stop iters) and
-`results/tables/*.json` (mean ± std over permutations).
+### Changing the selection rule
 
-## How it works
+```bash
+linkpred select --model ours1 --dataset cora --prop 30-40-30-0 --primary hits20 --patience 3
+```
 
-- **Validation / early stopping.** `onlyA` and `onlyX` are fixed; `both` is
-  split into folds. In each fold `num_both_val` keeps its features but hides its
-  links (treated as feature-only); `num_both_val → A` is the validation signal.
-  Curves are averaged over folds; each metric (AUC, AP, Hits@K, MRR) takes its
-  own early-stop iteration (patience-based). The reported model is trained on
-  the full `both` set; the stop iteration comes only from validation.
-- **Metrics.** `node_*` per-node averaged, `overall_*` over all pairs. Hits@K
-  and MRR are per-edge (per-query) ranks (raw; `FILTERED=True` for filtered).
+Only the selection step reruns. Changing the grid, `--n-iter`, `--step` or the
+model code needs new training (it defines a new study, see below).
+`cv` and `select` must be given the same `--n-folds`, `--n-iter`, `--step`,
+`--max-configs` and `--seed`: together they name the study folder.
+
+## What is saved, and why it is reproducible
+
+```
+results/studies/{dataset}_{prop}_{model}_{fingerprint}/
+├── metadata.json           settings, grid, seed rule, source and data hashes, library versions, device
+├── tasks/p003_f01_c0017.npz  one file per training while a fold is in progress
+└── folds/p003_f01.npz        all configurations of a fold, merged once the fold is complete
+```
+
+* **Fixed seed per training.** Before each training, Python's `random`, NumPy
+  and PyTorch are seeded with `derive_seed(master_seed, dataset, prop, split, fold, 'cv')`
+  (SHA-256 of the identity, fed to NumPy's `SeedSequence`). The configuration
+  is not part of the key, so all configurations of a fold see the same random
+  stream and are compared in pairs. The final run uses
+  `derive_seed(master_seed, dataset, prop, split, 'report')`.
+  Results are identical to the last digit on CPU; some GPU operations are not
+  deterministic.
+* **Fingerprint.** The folder name ends with a hash of everything that
+  determines training results: model, grid, iterations, checkpoints, master
+  seed, the source of `base.py`, `preprocess.py`, `train.py`, `metrics.py`,
+  `engine.py`, `provenance.py` and the model's own file, and the data files. Same settings, same
+  folder (so a rerun resumes); any change, a new folder (nothing is
+  overwritten). Library versions are recorded in `metadata.json` but are not
+  part of the fingerprint. The number of splits is not part of it either:
+  running 30 splits later reuses the first 20.
+* **Safe writes.** Every file is written to a temporary file and renamed, so
+  it is either complete or absent.
+* **Saved curves.** `linkpred select` reads all curves as one array
+  `S[split, fold, configuration, metric, checkpoint]`, about 2 million numbers
+  (8.5 MB) for our model on Cora.
+
+## Tests
+
+`make test` (pytest, synthetic network, CPU):
+
+| test | checks |
+|------|--------|
+| `test_models.py` | every registered model builds, trains 2 steps and predicts finite scores |
+| `test_engine.py` | same training twice gives identical curves; 1 job and 3 jobs give the identical array; a run stopped after 5 trainings resumes and retrains only the rest; merging keeps the numbers; the fingerprint changes with the settings |
+| `test_select.py` | the new selection gives exactly the original `select_hparams.py` output (copied in `tests/reference_select_hparams.py`) on random and on real curves, for several rules |
+| `test_pipeline.py` | `cv`, `select`, `run` from the command line; `run` is reproducible; split files partition the nodes and reproduce the real 5-fold files when `processed/` is present |
+
+## Repository structure
+
+```
+linkpred/
+├── base.py         contract: Setup + model base classes
+├── models/         one file per model; registry in __init__.py
+├── preprocess.py   data loading, Setup construction
+├── train.py        model-agnostic training loop and checkpoint evaluation
+├── metrics.py      AUC, average precision, Hits@K
+├── provenance.py   seeds, fingerprints, safe writes
+├── engine.py       `linkpred cv`: trainings, saving, resuming, merging, sharding
+├── selection.py    `linkpred select`: hyperparameter choice from saved curves
+├── run.py          `linkpred run`: final experiment
+├── splits.py       `linkpred splits`: cross-validation split files
+├── synthetic.py    synthetic network for tests and the demo
+└── cli.py          the `linkpred` command
+tests/              pytest suite
+scripts/make_cvsplits.py   wrapper with the original call signature
+Makefile, run.sh, pyproject.toml, requirements-tested.txt
+```
 
 ## Add a baseline
 
-1. Create `linkpred/models/<name>.py` with a `LinkPredModel` subclass:
-   - set `N_ITER` (and `PRIMARY`/`PATIENCE`/`KS`/`FILTERED` if they differ),
-   - implement `hparam_grid()` (one dict if fixed), `train_step()`, `predict_A()`.
-2. In `linkpred/models/__init__.py`, import it and add one entry to `MODELS`.
-3. Run steps 2–3 with `--model <name>`. No pipeline changes.
+1. Create `linkpred/models/<name>.py` with a `NeuralLinkPredModel` or
+   `ClassicalLinkPredModel` subclass: set `N_ITER` (and `PRIMARY`, `PATIENCE`,
+   `KS`, `FILTERED` if they differ), implement `hparam_grid()`, `train_step()` or
+   `fit()`, and `predict_A()`.
+2. Add one entry to `_REGISTRY` in `linkpred/models/__init__.py`.
+3. `make test` runs the interface test on it; then use `--model <name>`.
