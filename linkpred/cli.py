@@ -79,7 +79,8 @@ def cmd_list(a):
 
 def cmd_splits(a):
     network = a.network or f'{a.raw_dir}/network_{a.dataset}.csv'
-    path = write_cvsplits(a.dataset, count_nodes(network), a.prop, a.n_folds, a.processed_dir)
+    path = write_cvsplits(a.dataset, count_nodes(network), a.prop, a.n_folds, a.processed_dir,
+                          n_onlyA=a.n_onlya, n_onlyX=a.n_onlyx)
     print(f'[splits] saved {path}')
 
 
@@ -152,6 +153,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser('splits', help='write the cross-validation split file')
     _data_args(s)
     s.add_argument('--network', default=None, help='default: RAW_DIR/network_DATASET.csv')
+    s.add_argument('--n-onlya', type=int, default=None, help='set the onlyA size by hand')
+    s.add_argument('--n-onlyx', type=int, default=None, help='set the onlyX size by hand')
     s.set_defaults(func=cmd_splits)
 
     s = sub.add_parser('cv', help='train every configuration on every fold and save the curves')

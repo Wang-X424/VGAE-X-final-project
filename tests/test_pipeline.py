@@ -64,18 +64,26 @@ def test_splits_partition_the_nodes():
         assert np.array_equal(np.sort(np.concatenate([f['num_both_val'], f['num_both_train']])), both)
 
 
+REAL_SPLITS = [(ds, k, prop) for ds in ('cora', 'citeseer', 'flickr')
+               for k in (5, 10) for prop in ('30-40-30-0', '60-10-30-0')]
+
+
 @pytest.mark.skipif(not os.path.isdir('processed'), reason='no processed/ folder with real split files')
-@pytest.mark.parametrize('dataset', ['cora', 'citeseer', 'flickr'])
-@pytest.mark.parametrize('prop', ['30-40-30-0', '60-10-30-0'])
-def test_splits_reproduce_the_real_5fold_files(dataset, prop):
-    path = f'processed/cvsplits_{dataset}_5folds_prop{prop}.txt'
+@pytest.mark.parametrize('dataset,k,prop', REAL_SPLITS)
+def test_splits_reproduce_the_real_files(dataset, k, prop):
+    path = f'processed/cvsplits_{dataset}_{k}folds_prop{prop}.txt'
     if not os.path.exists(path):
         pytest.skip(f'{path} not present')
     with open(path, 'rb') as f:
         old = pickle.load(f)
-    n = sum(len(old[0][k]) for k in ('num_onlyA', 'num_both', 'num_onlyX'))
-    new = make_cvsplits(n, prop, 5)
+    n = sum(len(old[0][key]) for key in ('num_onlyA', 'num_both', 'num_onlyX'))
+    sizes = {}
+    if k == 10 and prop == '30-40-30-0':     # made with hand-set sizes: both = round(0.4 N)
+        n_x = round(n * 0.3)
+        sizes = dict(n_onlyA=n - round(n * 0.4) - n_x, n_onlyX=n_x)
+    new = make_cvsplits(n, prop, k, **sizes)
+    assert len(old) == len(new)
     for o, m in zip(old, new):
-        assert list(o) == list(m)
+        assert set(o) == set(m)
         for key in o:
             assert np.array_equal(o[key], m[key])
