@@ -124,7 +124,8 @@ results/studies/{dataset}_{prop}_{model}_{fingerprint}/
   it is either complete or absent.
 * **Saved curves.** `linkpred select` reads all curves as one array
   `S[split, fold, configuration, metric, checkpoint]`, about 2 million numbers
-  (8.5 MB) for our model on Cora.
+  (17 MB in double precision) for our model on Cora; selecting from it takes
+  well under a second.
 
 ## Tests
 
